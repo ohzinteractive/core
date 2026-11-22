@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CanvasTexture, Mesh, PlaneGeometry, RenderTarget } from 'three';
+import { CanvasTexture, Mesh, PlaneGeometry, RenderTarget, SRGBColorSpace } from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 
 import { CameraManager } from '../../src/CameraManager';
 import { Graphics } from '../../src/Graphics';
+import { BlitNodeMaterial } from '../../src/materials/BlitNodeMaterial';
 import { AbstractScene } from '../../src/scenes/AbstractScene';
 import { BACKENDS, create_harness, type Harness, SIZE } from '../helpers/webgpu_harness';
 
@@ -80,6 +81,33 @@ for (const backend of BACKENDS)
 
       expect(pixels.luminance(TOP_PROBE)).toBeGreaterThan(200);
       expect(pixels.luminance(BOTTOM_PROBE)).toBeLessThan(5);
+      expect(harness.reported_errors).toEqual([]);
+    });
+
+    // three keys render contexts by format, type, samples, depth and stencil, not by color
+    // space, so a linear and an sRGB target used to share one cached pipeline whose color
+    // format flipped on every pass, compiling a new pipeline each time.
+    it('reuses its pipelines when one material alternates between linear and sRGB targets', () =>
+    {
+      const material = new BlitNodeMaterial();
+      const source = top_white_render_target();
+      const linear_target = new RenderTarget(SIZE, SIZE);
+      const srgb_target = new RenderTarget(SIZE, SIZE, { colorSpace: SRGBColorSpace });
+
+      const blit_both = () =>
+      {
+        Graphics.blit(source, linear_target, material);
+        Graphics.blit(source, srgb_target, material);
+      };
+
+      blit_both();
+
+      const create_render_pipeline = vi.spyOn(harness.renderer.backend, 'createRenderPipeline');
+
+      blit_both();
+      blit_both();
+
+      expect(create_render_pipeline).not.toHaveBeenCalled();
       expect(harness.reported_errors).toEqual([]);
     });
   });
