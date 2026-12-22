@@ -29,6 +29,8 @@
     // Resolves package.json "exports", so three/webgpu and three/tsl find
     // their @types/three declarations without path mappings.
     "moduleResolution": "bundler",
-    "types": ["three"]
+    // @types/three uses the global GPUCanvasContext, which TypeScript's dom lib
+    // does not declare in 5.9.
+    "types": ["three", "@webgpu/types"]
   }
 }
