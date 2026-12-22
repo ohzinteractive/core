@@ -211,7 +211,7 @@ No parameters.
 
 | Method | Description |
 |--------|-------------|
-| `render_spectator_camera()` | Called by `render()` between `render()` and `on_post_render()`. If `CameraManager.spectator` is set and an XR session is presenting, it copies the XR camera pose and the current camera's projection onto the spectator, then renders the scene once to the canvas with XR paused. It does nothing otherwise. |
+| `render_spectator_camera()` | Called by `render()` between `render()` and `on_post_render()`. If `CameraManager.spectator` is set and an XR session is presenting, it copies the XR camera's world pose and the current camera's projection onto the spectator (three takes both from the first view, the left eye on a headset), then renders the scene once to the canvas with XR paused. It does nothing otherwise. |
 
 ---
 
