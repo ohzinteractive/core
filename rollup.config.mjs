@@ -1,6 +1,5 @@
 import typescript from '@rollup/plugin-typescript';
-import sourcemaps from 'rollup-plugin-sourcemaps';
-import { terser } from 'rollup-plugin-terser';
+import terser from '@rollup/plugin-terser';
 
 export default [
   {
@@ -20,7 +19,6 @@ export default [
         outDir: undefined,
         sourceMap: true
       }),
-      sourcemaps(),
       terser()
     ],
     external: [
@@ -49,7 +47,6 @@ export default [
 //       }
 //     ],
 //     plugins: [
-//       sourcemaps(),
 //       terser()
 //     ]
 //   }
