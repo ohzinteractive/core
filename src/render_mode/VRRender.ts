@@ -3,6 +3,10 @@ import { Graphics } from '../Graphics';
 import { SceneManager } from '../SceneManager';
 import { BaseRender } from '../render_mode/BaseRender';
 
+import { Vector3 } from 'three';
+
+const _scale = new Vector3();
+
 class VRRender extends BaseRender
 {
   constructor()
@@ -49,8 +53,9 @@ class VRRender extends BaseRender
 
       spectator_camera.projectionMatrix.copy(CameraManager.current.projectionMatrix);
 
-      spectator_camera.position.copy(xrCam.position);
-      spectator_camera.quaternion.copy(xrCam.quaternion);
+      // Only matrixWorld includes the camera's parent (a VR rig, for example). Since three r187,
+      // the XR camera's position and quaternion are relative to the XR reference space.
+      xrCam.matrixWorld.decompose(spectator_camera.position, spectator_camera.quaternion, _scale);
 
       // we'll restore this later
       const currentRenderTarget = Graphics._renderer.getRenderTarget();

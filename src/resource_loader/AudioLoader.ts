@@ -42,9 +42,7 @@ class AudioLoader extends AbstractLoader
 
   instantiate_audio(resource_container: ResourceContainer)
   {
-    // three's typings declare getContext() as returning its own AudioContext helper class,
-    // but it returns the native Web Audio context.
-    const context = ThreeAudioContext.getContext() as AudioContext;
+    const context = ThreeAudioContext.getContext();
 
     const buffer = context.createBuffer(2, 22050, 44100);
 
