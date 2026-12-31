@@ -27,8 +27,10 @@ class UnrealBloomRender extends BaseRender
     this.add_mat = new AddMaterial(use_half_float);
 
     const rt_settings = {
-      // WebGPU only supports 1 or 4 samples. Higher counts render nothing on both backends.
-      samples: use_antialiasing ? 4 : 1,
+      // 0 and not 1 to turn multisampling off: WebGPU treats both the same, but WebGL2 allocates
+      // multisampled storage for any count above 0, and the driver may round 1 up to 2 or more.
+      // 4 is the only multisampled count WebGPU supports.
+      samples: use_antialiasing ? 4 : 0,
       type: use_half_float ? HalfFloatType : UnsignedByteType,
       format: RGBAFormat,
       colorSpace: LinearSRGBColorSpace,

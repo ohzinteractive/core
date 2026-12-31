@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Mesh, PlaneGeometry } from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -9,7 +9,7 @@ import { BaseRender } from '../../src/render_mode/BaseRender';
 import { NormalRender } from '../../src/render_mode/NormalRender';
 import { UnrealBloomRender } from '../../src/render_mode/UnrealBloomRender';
 import { AbstractScene } from '../../src/scenes/AbstractScene';
-import { BACKENDS, create_harness, type Harness, type Pixels, SIZE } from '../helpers/webgpu_harness';
+import { type Backend, BACKENDS, create_harness, type Harness, type Pixels, SIZE } from '../helpers/webgpu_harness';
 
 // An 8x8 white quad spanning pixels 12..20 on both axes, counted from the top left corner.
 const QUAD_CENTER = { x: 16, y: 16 };
@@ -28,6 +28,13 @@ const CONFIGURATIONS = [
   { name: 'everything enabled', antialiasing: true, half_float: true, high_pass: true }
 ];
 
+const TARGET_OPTIONS = [
+  { half_float: false, high_pass: false },
+  { half_float: false, high_pass: true },
+  { half_float: true, high_pass: false },
+  { half_float: true, high_pass: true }
+];
+
 function build_scene(): AbstractScene
 {
   const scene = new AbstractScene({ name: 'unreal_bloom_test', compilators: {} });
@@ -42,6 +49,55 @@ function build_scene(): AbstractScene
 function create_bloom({ antialiasing = false, half_float = false, high_pass = false } = {})
 {
   return new UnrealBloomRender(antialiasing, half_float, high_pass);
+}
+
+// Reports the arguments of every call to a method, and lets the call through.
+function observe(target: any, method: string, on_call: (...args: any[]) => void): void
+{
+  const original = target[method].bind(target);
+
+  vi.spyOn(target, method).mockImplementation((...args: any[]) =>
+  {
+    on_call(...args);
+    return original(...args);
+  });
+}
+
+// Collects the sample count of every multisampled allocation from now on, taken from the calls
+// that reach the GPU: RenderTarget.samples does not tell what a backend makes of it.
+function record_multisampled_storage(harness: Harness, backend: Backend): number[]
+{
+  const sample_counts: number[] = [];
+
+  if (backend.force_webgl)
+  {
+    // Asking for 1 sample already counts, because the driver may round it up.
+    const record = (samples: number) =>
+    {
+      if (samples > 0) sample_counts.push(samples);
+    };
+
+    const gl = harness.renderer.getContext() as unknown as WebGL2RenderingContext;
+    observe(gl, 'renderbufferStorageMultisample', (_target, samples) => record(samples));
+
+    // Where this extension exists, three multisamples through it instead.
+    const extension = gl.getExtension('WEBGL_multisampled_render_to_texture');
+    if (extension !== null)
+    {
+      observe(extension, 'renderbufferStorageMultisampleEXT', (_target, samples) => record(samples));
+      observe(extension, 'framebufferTexture2DMultisampleEXT', (...args) => record(args[5]));
+    }
+  }
+  else
+  {
+    const device = (harness.renderer.backend as unknown as { device: GPUDevice }).device;
+    observe(device, 'createTexture', ({ sampleCount }: GPUTextureDescriptor) =>
+    {
+      if (sampleCount > 1) sample_counts.push(sampleCount);
+    });
+  }
+
+  return sample_counts;
 }
 
 for (const backend of BACKENDS)
@@ -82,6 +138,60 @@ for (const backend of BACKENDS)
 
       expect(harness.reported_errors).toEqual([]);
       expect(pixels.luminance(QUAD_CENTER)).toBeGreaterThan(200);
+    });
+
+    it.each(TARGET_OPTIONS)('allocates no multisampled storage without antialiasing (half float: $half_float, high pass: $high_pass)', (options) =>
+    {
+      const sample_counts = record_multisampled_storage(harness, backend);
+
+      render_with(create_bloom({ antialiasing: false, ...options }));
+
+      expect(sample_counts).toEqual([]);
+      expect(harness.reported_errors).toEqual([]);
+    });
+
+    it.each(TARGET_OPTIONS)('requests 4 samples with antialiasing (half float: $half_float, high pass: $high_pass)', (options) =>
+    {
+      const sample_counts = record_multisampled_storage(harness, backend);
+
+      render_with(create_bloom({ antialiasing: true, ...options }));
+
+      expect([...new Set(sample_counts)]).toEqual([4]);
+      expect(harness.reported_errors).toEqual([]);
+    });
+
+    describe.each([{ antialiasing: false }, { antialiasing: true }])('with antialiasing: $antialiasing', ({ antialiasing }) =>
+    {
+      it.each(TARGET_OPTIONS)('compiles no pipelines after the first frames (half float: $half_float, high pass: $high_pass)', (options) =>
+      {
+        const bloom = create_bloom({ antialiasing, ...options });
+        render_with(bloom);
+
+        const create_render_pipeline = vi.spyOn(harness.renderer.backend, 'createRenderPipeline');
+
+        bloom.render();
+        bloom.render();
+
+        expect(create_render_pipeline).not.toHaveBeenCalled();
+        expect(harness.reported_errors).toEqual([]);
+      });
+    });
+
+    // Without antialiasing, main_RT and the depth and normals target share a render context.
+    it('compiles no pipelines after the first frames when the depth and normals prepass is on', () =>
+    {
+      Graphics.set_state(create_bloom());
+      Graphics.generate_depth_normal_texture = true;
+      Graphics.update();
+      Graphics.update();
+
+      const create_render_pipeline = vi.spyOn(harness.renderer.backend, 'createRenderPipeline');
+
+      Graphics.update();
+      Graphics.update();
+
+      expect(create_render_pipeline).not.toHaveBeenCalled();
+      expect(harness.reported_errors).toEqual([]);
     });
 
     it('keeps the scene and its glow in the right orientation', () =>
