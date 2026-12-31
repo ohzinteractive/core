@@ -106,7 +106,7 @@ Unreal-style bloom. It renders the scene to `main_RT`, then runs a five-mip Gaus
 
 | Parameter | Description |
 |-----------|-------------|
-| `use_antialiasing` | Required. `true` renders `main_RT` with 4 MSAA samples, `false` with 1. |
+| `use_antialiasing` | Required. `true` renders `main_RT` with 4 MSAA samples, `false` without multisampling. |
 | `use_half_float` | Required. `true` uses `HalfFloatType` targets, `false` uses `UnsignedByteType`. |
 | `use_hight_luminosity_pass` | Required (spelled this way in the code). `true` blurs only pixels above the luminosity threshold. `false` blurs the whole frame. |
 | `use_rendering_size` | Default `false`, which sizes `main_RT` from `OScreen.width/height`. `true` sizes it from `OScreen.render_width/render_height` (scaled by DPR). |
