@@ -10,6 +10,18 @@ import { Graphics } from '../Graphics';
 import { GaussianBlurrer } from '../render_utilities/GaussianBlurrer';
 import { SceneManager } from '../SceneManager';
 
+// The samples of a target without multisampling: 0, or 1 on WebGPU, where it means the same.
+// three keys render contexts by samples but not by color space. With 0, main_RT shares one with
+// the other targets of its format, and on WebGPU anything also drawn into one of another color
+// space, like the background in the depth and normals prepass, recompiles its pipeline on every
+// switch. 1 keeps main_RT apart. WebGL2 does not recompile, and there 1 would multisample.
+function single_sample_count(): number
+{
+  const backend = Graphics._renderer.backend as { isWebGLBackend?: boolean };
+
+  return backend.isWebGLBackend === true ? 0 : 1;
+}
+
 class UnrealBloomRender extends BaseRender
 {
   add_mat: AddMaterial;
@@ -27,9 +39,9 @@ class UnrealBloomRender extends BaseRender
     this.add_mat = new AddMaterial(use_half_float);
 
     const rt_settings = {
-      // 0 and not 1 to turn multisampling off: WebGPU treats both the same, but WebGL2 allocates
-      // multisampled storage for any count above 0, and the driver may round 1 up to 2 or more.
-      // 4 is the only multisampled count WebGPU supports.
+      // 0 and not 1 to turn multisampling off: WebGL2 allocates multisampled storage for any
+      // count above 0, and the driver may round 1 up to 2 or more. render() raises it to 1 on
+      // WebGPU only. 4 is the only multisampled count WebGPU supports.
       samples: use_antialiasing ? 4 : 0,
       type: use_half_float ? HalfFloatType : UnsignedByteType,
       format: RGBAFormat,
@@ -62,6 +74,12 @@ class UnrealBloomRender extends BaseRender
 
   render()
   {
+    // Not before the first frame: the renderer may still fall back to WebGL2 while it starts.
+    if (this.main_RT.samples < 2)
+    {
+      this.main_RT.samples = single_sample_count();
+    }
+
     this.__check_RT_size();
 
     Graphics.clear(this.main_RT, CameraManager.current, true, false);

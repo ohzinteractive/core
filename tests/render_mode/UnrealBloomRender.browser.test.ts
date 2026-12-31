@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Mesh, PlaneGeometry } from 'three';
+import { type ColorSpace, Mesh, NoColorSpace, PlaneGeometry, RenderTarget, SRGBColorSpace } from 'three';
+import { color } from 'three/tsl';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 
+import { CameraManager } from '../../src/CameraManager';
 import { Graphics } from '../../src/Graphics';
 import { SceneManager } from '../../src/SceneManager';
 import { BaseRender } from '../../src/render_mode/BaseRender';
@@ -177,9 +179,11 @@ for (const backend of BACKENDS)
       });
     });
 
-    // Without antialiasing, main_RT and the depth and normals target share a render context.
-    it('compiles no pipelines after the first frames when the depth and normals prepass is on', () =>
+    // three draws the background with its own material even under the prepass override, so the
+    // same mesh and material go into the depth and normals target and into main_RT.
+    it('compiles no pipelines after the first frames when the prepass also draws the background', () =>
     {
+      SceneManager.current.backgroundNode = color(0x336699);
       Graphics.set_state(create_bloom());
       Graphics.generate_depth_normal_texture = true;
       Graphics.update();
@@ -189,6 +193,31 @@ for (const backend of BACKENDS)
 
       Graphics.update();
       Graphics.update();
+
+      expect(create_render_pipeline).not.toHaveBeenCalled();
+      expect(harness.reported_errors).toEqual([]);
+    });
+
+    it.each<{ name: string, color_space: ColorSpace }>([
+      { name: 'default', color_space: NoColorSpace },
+      { name: 'sRGB', color_space: SRGBColorSpace }
+    ])('compiles no pipelines after the first frames when the app also draws the scene to its own target ($name)', ({ color_space }) =>
+    {
+      const app_target = new RenderTarget(SIZE, SIZE, { colorSpace: color_space });
+      const draw_frame = () =>
+      {
+        Graphics.render(SceneManager.current, CameraManager.current, app_target);
+        Graphics.update();
+      };
+
+      Graphics.set_state(create_bloom());
+      draw_frame();
+      draw_frame();
+
+      const create_render_pipeline = vi.spyOn(harness.renderer.backend, 'createRenderPipeline');
+
+      draw_frame();
+      draw_frame();
 
       expect(create_render_pipeline).not.toHaveBeenCalled();
       expect(harness.reported_errors).toEqual([]);
